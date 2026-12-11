@@ -4,10 +4,12 @@ Control fixes for the GOG release of *Azrael's Tear* (`GAME/AZRAEL/R.EXE`,
 SHA-256 `8ee00be0…9eff`). No dependencies, just Python 3.
 
 ```sh
-python3 azrael_patch.py "…/GAME/AZRAEL/R.EXE"             # WASD (turn) + normal mouse look
-python3 azrael_patch.py "…/GAME/AZRAEL/R.EXE" --strafe    # A/D sidestep instead of turning
-python3 azrael_patch.py "…/GAME/AZRAEL/R.EXE" --keys ESDF # other keys (physical positions)
-python3 azrael_patch.py "…/GAME/AZRAEL/R.EXE" --restore   # put the original back
+python3 azrael_patch.py "…/GAME/AZRAEL/R.EXE"               # WASD + Q/E strafe, F10 = load/save box,
+                                                            # normal mouse look
+python3 azrael_patch.py "…/GAME/AZRAEL/R.EXE" --keys ESDFWR # ESDF + W/R strafe
+python3 azrael_patch.py "…/GAME/AZRAEL/R.EXE" --keys WASD   # no extra strafe keys
+python3 azrael_patch.py "…/GAME/AZRAEL/R.EXE" --strafe      # A/D sidestep instead of turning
+python3 azrael_patch.py "…/GAME/AZRAEL/R.EXE" --restore     # put the original back
 ```
 
 The first run saves `R.EXE.orig`. Every later run patches that pristine copy,
@@ -38,7 +40,16 @@ end of the code object (whose virtual size grows to match):
 
 Matching is by scancode, so it is about physical key positions, not layout.
 
-`--strafe` maps A/D onto the game's undocumented sidestep keys `,` and `.`.
+`--keys` takes 4 or 6 letters: forward, left, back, right, and optionally
+strafe left and strafe right (default `WASDQE`). The strafe keys are rewritten
+into the game's undocumented sidestep keys `,` and `.`. `--strafe` makes the
+left/right movement keys sidestep as well.
+
+If Q is used as a movement key, **F10** takes over Q's old job of opening the
+load/save/options box: an F10 press is rewritten into a `q` press. F10's
+original job, toggling mouse inversion, isn't needed once the mouse fix below
+is applied. With `--no-mouse-fix` the patcher warns that mouse look stays
+inverted with no way to toggle it.
 
 ### 2. Mouse look
 The game has an *invert vertical mouse* flag (`[0x1471da]`). It is toggled by
@@ -46,6 +57,57 @@ the undocumented **F10** key and defaults to inverted. The patch sets its initia
 value to "normal". F10 still toggles it while you play. Horizontal look was
 never inverted.
 
-## Other undocumented keys found
-`F10` toggles mouse-Y inversion, `,`/`.` strafe, CapsLock toggles `[0x1471d8]`.
-`r`, `s` and `#` are debug keys gated behind a debug flag.
+## Complete key map (from disassembly of R.EXE)
+
+Keys reach the game through one ISR → event queue. The only consumers are the
+key-down dispatcher `0x12b88`, the key-up dispatcher `0x1374c`, the movie
+player (any key skips), and the Shift state read directly by the movement code.
+The game uses its own UK-layout scancode table, so `Shift+2` is `"`, `Shift+3`
+is `£`, and the key next to Enter is `#`. Keypad and grey keys produce the same
+codes as their main-block equivalents.
+
+**3D view** (* = undocumented)
+
+| Key | Action |
+|---|---|
+| Up / Down (keypad 8 / 2) | walk forward / back (hold) |
+| Left / Right (keypad 4 / 6) | turn (hold) |
+| Shift (held) | run |
+| CapsLock* | toggle always-run |
+| `,` `<` / `.` `>`* (also keypad `.` and grey Delete) | strafe left / right (hold) |
+| PgUp / PgDn (keypad 9 / 3) | look up / down |
+| Home (keypad 7) | centre view |
+| `X` | lock vertical view ("helmet lock") |
+| `Y` | toggle azimuth indicator |
+| Space | toggle combat mode (MS7 sniper sight) |
+| `M` | map (not in combat mode) |
+| `H`, `P`*, `/`*, `?`*, F1* | help (not in combat mode) |
+| `1` `2` `3` (or `!` `"` `£`) | HUD resolution; turns auto-res off |
+| `4` (or `$`) | toggle auto-resolution |
+| `5` (or `%`) | toggle auto-HUD (text fades out) |
+| `-`* (also keypad `-`) | toggle a smaller 3D viewport (32 px less each way) |
+| `Q` | open the load/save/options box (HUD button 5) |
+| F10* | toggle vertical mouse inversion |
+
+(These are the unpatched bindings. With the default patch, Q and E strafe and
+F10 opens the load/save/options box.)
+
+**Other contexts**
+
+| Context | Keys |
+|---|---|
+| Conversation, choosing | Up / Down select, Enter answers; `1`–`3` still work; everything else ignored |
+| Conversation, NPC talking | ESC skips the response |
+| In-game cutscene/animation | ESC skips |
+| Typing a save name | printable characters (max 20), Backspace, Enter confirms |
+| Load/save box, slot selected | Enter confirms |
+| Map/help overlay open | only the map/help keys (to close it) |
+| Movies (intro etc.) | any key skips |
+
+**Debug keys** (only work if the debug flag `[0x152afc]` is set, which it never is):
+`s` saves `screen%d.pcx`, `r` starts typing a room number to jump to, `#`
+toggles `[0x1523e2]`, and with debug on `Q` sets an immediate-quit flag
+instead of opening the box.
+
+Not bound to anything: all other letters (including `W A S D`), `0`, `6`–`9`,
+`=`, `[` `]` `;` `'` `` ` `` `\`, Tab, Ctrl, Alt, F2–F9, F11, F12, Insert, End.

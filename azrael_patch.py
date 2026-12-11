@@ -8,15 +8,19 @@ Patches:
      handled. So they behave exactly like the arrow keys everywhere (walking,
      turning, Shift to run, W/S scrolling conversation choices) while typing
      names still produces ordinary letters.
-     With --strafe, A/D become the game's built-in (undocumented) sidestep
-     keys ',' and '.' instead of turning.
+     Two more keys (default Q/E) are rewritten into the game's built-in but
+     undocumented sidestep keys ',' and '.'. With --strafe, A/D sidestep
+     instead of turning.
+     When Q is taken for movement, F10 takes over Q's old job of opening the
+     load/save/options box (F10 is otherwise the mouse-inversion toggle, which
+     the mouse fix below makes unnecessary).
   2. Mouse look: the game already has an "invert vertical mouse" flag,
      toggled by the undocumented F10 key, which defaults to *inverted*.
-     This patch flips the default so mouse look is non-inverted; F10 still
-     toggles it at runtime.
+     This patch flips the default so mouse look is non-inverted. F10 still
+     toggles it at runtime unless F10 was repurposed (see above).
 
 Usage:
-  python3 azrael_patch.py path/to/R.EXE [--strafe] [--keys WASD]
+  python3 azrael_patch.py path/to/R.EXE [--strafe] [--keys WASDQE]
                                          [--no-wasd] [--no-mouse-fix]
   python3 azrael_patch.py path/to/R.EXE --restore
 
@@ -24,11 +28,9 @@ A pristine copy is kept as R.EXE.orig next to the executable; re-running the
 patcher always starts from that copy, so you can change options freely.
 """
 import argparse
-import hashlib
 import os
 import shutil
 import struct
-import sys
 
 
 # ---------------------------------------------------------------------------
@@ -66,12 +68,14 @@ SCANCODES.update(zip('asdfghjkl', range(0x1e, 0x27)))
 SCANCODES.update(zip('zxcvbnm', range(0x2c, 0x33)))
 
 # Letters the game itself uses in the 3D view (would be shadowed by a remap)
-GAME_LETTERS = {'h': 'help', 'm': 'map', 'p': 'help', 'q': 'quit',
+GAME_LETTERS = {'h': 'help', 'm': 'map', 'p': 'help', 'q': 'load/save box',
                 'x': 'lock vertical view', 'y': 'toggle option'}
 
 # Targets: (ascii, scancode) of the event the key is rewritten into
 UP, DOWN, LEFT, RIGHT = (0, 0x48), (0, 0x50), (0, 0x4b), (0, 0x4d)
 STRAFE_L, STRAFE_R = (ord(','), 0x33), (ord('.'), 0x34)
+KEY_Q = (ord('q'), 0x10)        # opens the load/save/options box
+SC_F10 = 0x44
 
 
 # ---------------------------------------------------------------------------
@@ -225,9 +229,10 @@ def build(data, mapping, wasd, mouse):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('exe', help='path to R.EXE')
-    ap.add_argument('--keys', default='WASD',
-                    help='four letters for forward/left/back/right (physical key positions, '
-                         'US labels), default WASD')
+    ap.add_argument('--keys', default='WASDQE',
+                    help='letters for forward/left/back/right[/strafe-left/strafe-right] '
+                         '(4 or 6, physical key positions, US labels); default WASDQE, '
+                         'e.g. ESDFWR')
     ap.add_argument('--strafe', action='store_true',
                     help='left/right keys sidestep instead of turning')
     ap.add_argument('--no-wasd', action='store_true', help='skip the movement key patch')
@@ -247,16 +252,23 @@ def main():
         return
 
     keys = args.keys.lower()
-    if len(keys) != 4 or any(k not in SCANCODES for k in keys) or len(set(keys)) != 4:
-        raise SystemExit('--keys needs four distinct letters, e.g. WASD or ESDF')
-    clash = [k for k in keys if k in GAME_LETTERS]
-    if clash and not args.force:
+    if (len(keys) not in (4, 6) or any(k not in SCANCODES for k in keys)
+            or len(set(keys)) != len(keys)):
+        raise SystemExit('--keys needs 4 or 6 distinct letters, e.g. WASDQE or ESDFWR')
+    # Q's function moves to F10, so Q itself is free to use
+    f10_box = not args.no_wasd and 'q' in keys
+    clash = [k for k in keys if k in GAME_LETTERS and not (k == 'q' and f10_box)]
+    if clash and not args.force and not args.no_wasd:
         raise SystemExit('key(s) %s are used by the game (%s); use --force to override'
                          % (', '.join(clash), ', '.join(GAME_LETTERS[k] for k in clash)))
-    fwd, left, back, right = (SCANCODES[k] for k in keys)
-    mapping = [(fwd, UP), (back, DOWN),
-               (left, STRAFE_L if args.strafe else LEFT),
-               (right, STRAFE_R if args.strafe else RIGHT)]
+    sc = [SCANCODES[k] for k in keys]
+    mapping = [(sc[0], UP), (sc[2], DOWN),
+               (sc[1], STRAFE_L if args.strafe else LEFT),
+               (sc[3], STRAFE_R if args.strafe else RIGHT)]
+    if len(sc) == 6:
+        mapping += [(sc[4], STRAFE_L), (sc[5], STRAFE_R)]
+    if f10_box:
+        mapping.append((SC_F10, KEY_Q))
 
     source = backup if os.path.exists(backup) else exe
     data = open(source, 'rb').read()
@@ -270,9 +282,16 @@ def main():
 
     done = []
     if not args.no_wasd:
-        done.append('%s movement (%s)' % (args.keys.upper(), 'strafe' if args.strafe else 'turn'))
+        k = args.keys.upper()
+        done.append('%s movement (%s %s)' % (k[:4], k[1] + k[3], 'strafe' if args.strafe else 'turn'))
+        if len(k) == 6:
+            done.append('%s strafe' % k[4:])
+        if f10_box:
+            done.append('F10 opens the load/save box')
     if not args.no_mouse_fix:
-        done.append('non-inverted mouse look (F10 toggles)')
+        done.append('non-inverted mouse look' + ('' if f10_box else ' (F10 toggles)'))
+    elif f10_box:
+        done.append('note: mouse look stays inverted and F10 no longer toggles it')
     print('patched %s: %s' % (exe, ', '.join(done) or 'nothing (restored original)'))
 
 
