@@ -4,15 +4,19 @@ Control fixes for the GOG release of *Azrael's Tear* (`GAME/AZRAEL/R.EXE`,
 SHA-256 `8ee00be0…9eff`). No dependencies, just Python 3.
 
 ```sh
-python3 azrael_patch.py "…/GAME/AZRAEL/R.EXE"               # WASD + Q/E strafe, F10 = load/save box,
-                                                            # normal mouse look
-python3 azrael_patch.py "…/GAME/AZRAEL/R.EXE" --keys ESDFWR # ESDF + W/R strafe
-python3 azrael_patch.py "…/GAME/AZRAEL/R.EXE" --keys WASD   # no extra strafe keys
-python3 azrael_patch.py "…/GAME/AZRAEL/R.EXE" --strafe      # A/D sidestep instead of turning
-python3 azrael_patch.py "…/GAME/AZRAEL/R.EXE" --restore     # put the original back
+python3 azrael_patch.py "…/Azrael's Tear"               # WASD + Q/E strafe, F10 = load/save box,
+                                                        # normal mouse look
+python3 azrael_patch.py "…/Azrael's Tear" --keys ESDFWR # ESDF + W/R strafe
+python3 azrael_patch.py "…/Azrael's Tear" --keys WASD   # no extra strafe keys
+python3 azrael_patch.py "…/Azrael's Tear" --strafe      # A/D sidestep instead of turning
+python3 azrael_patch.py "…/Azrael's Tear" --midi        # also: General MIDI music
+python3 azrael_patch.py "…/Azrael's Tear" --fm          # back to Sound Blaster FM music
+python3 azrael_patch.py "…/Azrael's Tear" --restore     # put the originals back
 ```
 
-The first run saves `R.EXE.orig`. Every later run patches that pristine copy,
+The path can be the GOG install directory, its `GAME/AZRAEL` folder, or
+`R.EXE` itself, and file names are matched case-insensitively. The first run
+saves `R.EXE.orig`. Every later run patches that pristine copy,
 so changing options is safe. Each patch site is checked byte for byte first,
 so the patcher refuses to run on an unexpected binary.
 
@@ -56,6 +60,27 @@ The game has an *invert vertical mouse* flag (`[0x1471da]`). It is toggled by
 the undocumented **F10** key and defaults to inverted. The patch sets its initial
 value to "normal". F10 still toggles it while you play. Horizontal look was
 never inverted.
+
+### 3. Music: `--midi` / `--fm`
+Music is configured in `MDI.INI` next to `R.EXE`, a plain-text Miles Sound
+System config that `SETSOUND.EXE` writes. Sound effects are configured in
+`DIG.INI`, which the patcher doesn't touch. `R.EXE` (routine `0x1ef9b`) reads
+the `DRIVER` value with a case-sensitive compare. If the driver is
+`MPU401.MDI`, `SBAWE32.MDI`, `ULTRA.MDI` or `SNDSCAPE.MDI`, the game loads its
+General MIDI soundtrack (`awemyst.xmi`, `cathedrl.xmi`, …). Otherwise it loads
+the `*_fm.xmi` FM arrangements. So the MT-32 driver (`MT32MPU.MDI`) would get
+the FM arrangements, played with an instrument map that doesn't fit, and isn't
+offered.
+
+`--midi` writes `MPU401.MDI` on port 330h (`--midi-port` to change it).
+`--fm` writes back the stock GOG setup (Sound Blaster FM, `SBPRO2.MDI`). The
+first change saves `MDI.INI.orig`, and `--restore` puts it back. In DOSBox you
+need `mpu401=intelligent` (GOG's default) and a `mididevice` pointing at a
+General MIDI synth, e.g. FluidSynth with a GM soundfont or a hardware synth.
+An MT-32 emulator such as Munt won't sound right, for the reason above.
+
+Verified by routing DOSBox's MIDI output to `aseqdump`: the game sends GM
+program changes and notes over the MPU-401, in the intro and in-game.
 
 ## Complete key map (from disassembly of R.EXE)
 

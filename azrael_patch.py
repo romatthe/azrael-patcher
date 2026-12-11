@@ -19,10 +19,19 @@ Patches:
      This patch flips the default so mouse look is non-inverted. F10 still
      toggles it at runtime unless F10 was repurposed (see above).
 
+  3. Music (optional, --midi): rewrites MDI.INI, the Miles Sound System music
+     config that SETSOUND.EXE writes, to use the General MIDI driver
+     (MPU401.MDI) on an MPU-401 port (default 330h, DOSBox's default). R.EXE
+     plays its General MIDI soundtrack only when the DRIVER line is exactly
+     MPU401.MDI (or one of the AWE32/GUS/SoundScape drivers); otherwise it
+     plays the *_FM.XMI arrangements. --fm switches back to the stock Sound
+     Blaster FM setup.
+
 Usage:
-  python3 azrael_patch.py path/to/R.EXE [--strafe] [--keys WASDQE]
+  python3 azrael_patch.py path/to/install-dir [--strafe] [--keys WASDQE]
                                          [--no-wasd] [--no-mouse-fix]
-  python3 azrael_patch.py path/to/R.EXE --restore
+                                         [--midi [--midi-port 330] | --fm]
+  python3 azrael_patch.py path/to/install-dir --restore
 
 A pristine copy is kept as R.EXE.orig next to the executable; re-running the
 patcher always starts from that copy, so you can change options freely.
@@ -226,9 +235,56 @@ def build(data, mapping, wasd, mouse):
     return bytes(out)
 
 
+INI_HEADER = ';\r\n;Miles Design Audio Interface Library V3.02 of 18-Jan-95\r\n;\r\n\r\n'
+
+
+def mdi_ini(device, driver, port):
+    lines = [('DEVICE', device), ('DRIVER', driver), ('IO_ADDR', port),
+             ('IRQ', '-1'), ('DMA_8_BIT', '-1'), ('DMA_16_BIT', '-1')]
+    return (INI_HEADER + ''.join('%-12s%s\r\n' % kv for kv in lines)).encode('ascii')
+
+
+MDI_GM = lambda port: mdi_ini('General MIDI (Roland MPU-401 interface or 100% compatible)',
+                              'MPU401.MDI', port)
+MDI_FM = mdi_ini('Creative Labs Sound Blaster(TM) 16', 'SBPRO2.MDI', '220h')  # GOG default
+
+
+def ci(directory, name):
+    """Path to `name` in `directory`, matching case-insensitively if it exists."""
+    try:
+        for entry in os.listdir(directory):
+            if entry.lower() == name.lower():
+                return os.path.join(directory, entry)
+    except OSError:
+        pass
+    return os.path.join(directory, name)
+
+
+def find_game_dir(path):
+    """Accept the GOG install root, the game directory, or R.EXE itself."""
+    if os.path.isfile(path):
+        return os.path.dirname(os.path.abspath(path))
+    if os.path.isdir(path):
+        for d in (path, ci(ci(path, 'GAME'), 'AZRAEL')):
+            if os.path.isfile(ci(d, 'R.EXE')):
+                return os.path.abspath(d)
+    raise SystemExit('could not find R.EXE in %s (give the install directory, '
+                     'its GAME/AZRAEL folder, or R.EXE itself)' % path)
+
+
+def write_mdi(ini, content):
+    if os.path.exists(ini) and not os.path.exists(ini + '.orig'):
+        shutil.copyfile(ini, ini + '.orig')
+        print('backup written to', ini + '.orig')
+    with open(ini, 'wb') as f:
+        f.write(content)
+    return ini
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('exe', help='path to R.EXE')
+    ap.add_argument('path', help='Azrael\'s Tear install directory (or its GAME/AZRAEL '
+                                 'folder, or R.EXE)')
     ap.add_argument('--keys', default='WASDQE',
                     help='letters for forward/left/back/right[/strafe-left/strafe-right] '
                          '(4 or 6, physical key positions, US labels); default WASDQE, '
@@ -237,19 +293,42 @@ def main():
                     help='left/right keys sidestep instead of turning')
     ap.add_argument('--no-wasd', action='store_true', help='skip the movement key patch')
     ap.add_argument('--no-mouse-fix', action='store_true', help='skip the mouse look patch')
-    ap.add_argument('--restore', action='store_true', help='restore the original R.EXE and exit')
+    music = ap.add_mutually_exclusive_group()
+    music.add_argument('--midi', action='store_true',
+                       help='configure General MIDI music (MPU-401) by rewriting MDI.INI')
+    music.add_argument('--fm', action='store_true',
+                       help='configure the stock Sound Blaster FM music in MDI.INI')
+    ap.add_argument('--midi-port', default='330', metavar='PORT',
+                    help='MPU-401 I/O port for --midi, hex (default 330)')
+    ap.add_argument('--restore', action='store_true',
+                    help='restore the original R.EXE (and MDI.INI, if changed) and exit')
     ap.add_argument('--force', action='store_true', help='allow keys the game already uses')
     args = ap.parse_args()
 
-    exe = args.exe
+    game_dir = find_game_dir(args.path)
+    exe = ci(game_dir, 'R.EXE')
+    ini = ci(game_dir, 'MDI.INI')
     backup = exe + '.orig'
 
     if args.restore:
-        if not os.path.exists(backup):
-            raise SystemExit('no backup %s found' % backup)
-        shutil.copyfile(backup, exe)
-        print('restored', exe)
+        restored = False
+        for f in (exe, ini):
+            if os.path.exists(f + '.orig'):
+                shutil.copyfile(f + '.orig', f)
+                print('restored', f)
+                restored = True
+        if not restored:
+            raise SystemExit('nothing to restore: no backups in %s' % game_dir)
         return
+
+    port = None
+    if args.midi:
+        try:
+            port = int(args.midi_port.lower().rstrip('h'), 16)
+        except ValueError:
+            port = -1
+        if not 0x200 <= port <= 0x3ff:
+            raise SystemExit('--midi-port must be a hex I/O port such as 330')
 
     keys = args.keys.lower()
     if (len(keys) not in (4, 6) or any(k not in SCANCODES for k in keys)
@@ -281,6 +360,12 @@ def main():
         f.write(patched)
 
     done = []
+    if port is not None:
+        write_mdi(ini, MDI_GM('%xh' % port))
+        done.append('General MIDI music on port %xh' % port)
+    elif args.fm:
+        write_mdi(ini, MDI_FM)
+        done.append('Sound Blaster FM music')
     if not args.no_wasd:
         k = args.keys.upper()
         done.append('%s movement (%s %s)' % (k[:4], k[1] + k[3], 'strafe' if args.strafe else 'turn'))
@@ -292,7 +377,7 @@ def main():
         done.append('non-inverted mouse look' + ('' if f10_box else ' (F10 toggles)'))
     elif f10_box:
         done.append('note: mouse look stays inverted and F10 no longer toggles it')
-    print('patched %s: %s' % (exe, ', '.join(done) or 'nothing (restored original)'))
+    print('patched %s: %s' % (game_dir, ', '.join(done) or 'nothing (restored original)'))
 
 
 if __name__ == '__main__':
