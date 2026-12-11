@@ -136,3 +136,8 @@ instead of opening the box.
 
 Not bound to anything: all other letters (including `W A S D`), `0`, `6`–`9`,
 `=`, `[` `]` `;` `'` `` ` `` `\`, Tab, Ctrl, Alt, F2–F9, F11, F12, Insert, End.
+
+## License
+
+The patcher is MIT licensed (see `LICENSE`). It contains no game code or data;
+you need your own copy of *Azrael's Tear*.
