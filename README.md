@@ -4,21 +4,24 @@ Control fixes for the GOG release of *Azrael's Tear* (`GAME/AZRAEL/R.EXE`,
 SHA-256 `8ee00be0…9eff`). No dependencies, just Python 3.
 
 ```sh
-python3 azrael_patch.py "…/Azrael's Tear"               # WASD + Q/E strafe, F10 = load/save box,
-                                                        # normal mouse look
-python3 azrael_patch.py "…/Azrael's Tear" --keys ESDFWR # ESDF + W/R strafe
-python3 azrael_patch.py "…/Azrael's Tear" --keys WASD   # no extra strafe keys
-python3 azrael_patch.py "…/Azrael's Tear" --strafe      # A/D sidestep instead of turning
-python3 azrael_patch.py "…/Azrael's Tear" --midi        # also: General MIDI music
-python3 azrael_patch.py "…/Azrael's Tear" --fm          # back to Sound Blaster FM music
-python3 azrael_patch.py "…/Azrael's Tear" --restore     # put the originals back
+python3 azrael_patch.py "…/Azrael's Tear" --controls          # WASD + Q/E strafe, F10 = load/save box,
+                                                              # non-inverted mouse look
+python3 azrael_patch.py "…/Azrael's Tear" --controls ESDFWR   # ESDF + W/R strafe
+python3 azrael_patch.py "…/Azrael's Tear" --controls WASD     # no extra strafe keys
+python3 azrael_patch.py "…/Azrael's Tear" --controls --strafe # A/D sidestep instead of turning
+python3 azrael_patch.py "…/Azrael's Tear" --midi              # General MIDI music
+python3 azrael_patch.py "…/Azrael's Tear" --fm                # back to Sound Blaster FM music
+python3 azrael_patch.py "…/Azrael's Tear" --restore           # put the originals back
+python3 azrael_patch.py "…/Azrael's Tear"                     # no action: prints help
 ```
 
 The path can be the GOG install directory, its `GAME/AZRAEL` folder, or
-`R.EXE` itself, and file names are matched case-insensitively. The first run
-saves `R.EXE.orig`. Every later run patches that pristine copy,
-so changing options is safe. Each patch site is checked byte for byte first,
-so the patcher refuses to run on an unexpected binary.
+`R.EXE` itself, and file names are matched case-insensitively. Nothing changes
+unless you ask: `--controls` only touches `R.EXE`, and `--midi`/`--fm` only touch
+`MDI.INI`, so you can run them separately or together. The first change to
+each file saves a `.orig` copy. `--controls` always patches a fresh copy of the
+original `R.EXE`, so changing key options is safe. Each patch site is checked
+byte for byte first, so the patcher refuses to run on an unexpected binary.
 
 ## What it does
 
@@ -44,7 +47,7 @@ end of the code object (whose virtual size grows to match):
 
 Matching is by scancode, so it is about physical key positions, not layout.
 
-`--keys` takes 4 or 6 letters: forward, left, back, right, and optionally
+`--controls` takes 4 or 6 letters: forward, left, back, right, and optionally
 strafe left and strafe right (default `WASDQE`). The strafe keys are rewritten
 into the game's undocumented sidestep keys `,` and `.`. `--strafe` makes the
 left/right movement keys sidestep as well.
@@ -52,8 +55,7 @@ left/right movement keys sidestep as well.
 If Q is used as a movement key, **F10** takes over Q's old job of opening the
 load/save/options box: an F10 press is rewritten into a `q` press. F10's
 original job, toggling mouse inversion, isn't needed once the mouse fix below
-is applied. With `--no-mouse-fix` the patcher warns that mouse look stays
-inverted with no way to toggle it.
+is applied (and `--controls` always applies it).
 
 ### 2. Mouse look
 The game has an *invert vertical mouse* flag (`[0x1471da]`). It is toggled by

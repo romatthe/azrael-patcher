@@ -2,7 +2,10 @@
 """
 Control patcher for Azrael's Tear (GOG release, R.EXE, DOS/4GW LE executable).
 
-Patches:
+Nothing is changed unless you ask for it: --controls patches R.EXE
+(sections 1 and 2), --midi / --fm rewrite MDI.INI (section 3). The two are
+independent; each leaves the other file alone.
+
   1. WASD movement: W/A/S/D are rewritten into Up/Left/Down/Right arrow key
      events inside the game's own key dispatcher, *after* text entry has been
      handled. So they behave exactly like the arrow keys everywhere (walking,
@@ -10,7 +13,8 @@ Patches:
      names still produces ordinary letters.
      Two more keys (default Q/E) are rewritten into the game's built-in but
      undocumented sidestep keys ',' and '.'. With --strafe, A/D sidestep
-     instead of turning.
+     instead of turning. --controls takes the letters to use: 4 (move/turn)
+     or 6 (plus strafe left/right), default WASDQE, e.g. ESDFWR.
      When Q is taken for movement, F10 takes over Q's old job of opening the
      load/save/options box (F10 is otherwise the mouse-inversion toggle, which
      the mouse fix below makes unnecessary).
@@ -19,7 +23,7 @@ Patches:
      This patch flips the default so mouse look is non-inverted. F10 still
      toggles it at runtime unless F10 was repurposed (see above).
 
-  3. Music (optional, --midi): rewrites MDI.INI, the Miles Sound System music
+  3. Music (--midi / --fm): rewrites MDI.INI, the Miles Sound System music
      config that SETSOUND.EXE writes, to use the General MIDI driver
      (MPU401.MDI) on an MPU-401 port (default 330h, DOSBox's default). R.EXE
      plays its General MIDI soundtrack only when the DRIVER line is exactly
@@ -27,14 +31,18 @@ Patches:
      plays the *_FM.XMI arrangements. --fm switches back to the stock Sound
      Blaster FM setup.
 
-Usage:
-  python3 azrael_patch.py path/to/install-dir [--strafe] [--keys WASDQE]
-                                         [--no-wasd] [--no-mouse-fix]
-                                         [--midi [--midi-port 330] | --fm]
-  python3 azrael_patch.py path/to/install-dir --restore
+Usage (PATH = install directory, its GAME/AZRAEL folder, or R.EXE):
+  azrael_patch.py PATH --controls            WASD + Q/E strafe, F10 = load/save
+                                             box, non-inverted mouse look
+  azrael_patch.py PATH --controls ESDFWR     ESDF + W/R strafe
+  azrael_patch.py PATH --controls WASD       no extra strafe keys
+  azrael_patch.py PATH --controls --strafe   A/D sidestep instead of turning
+  azrael_patch.py PATH --midi                General MIDI music (MPU-401, 330h)
+  azrael_patch.py PATH --fm                  stock Sound Blaster FM music
+  azrael_patch.py PATH --restore             put the original files back
 
-A pristine copy is kept as R.EXE.orig next to the executable; re-running the
-patcher always starts from that copy, so you can change options freely.
+Originals are kept as R.EXE.orig / MDI.INI.orig. --controls always patches a
+fresh copy of the original, so you can change key options freely.
 """
 import argparse
 import os
@@ -281,29 +289,70 @@ def write_mdi(ini, content):
     return ini
 
 
+DEFAULT_KEYS = 'WASDQE'
+
+
+def parse_keys(value):
+    keys = value.lower()
+    if (len(keys) in (4, 6) and all(k in SCANCODES for k in keys)
+            and len(set(keys)) == len(keys)):
+        return keys
+    return None
+
+
+def build_mapping(keys, strafe):
+    sc = [SCANCODES[k] for k in keys]
+    mapping = [(sc[0], UP), (sc[2], DOWN),
+               (sc[1], STRAFE_L if strafe else LEFT),
+               (sc[3], STRAFE_R if strafe else RIGHT)]
+    if len(sc) == 6:
+        mapping += [(sc[4], STRAFE_L), (sc[5], STRAFE_R)]
+    if 'q' in keys:            # Q's job (load/save box) moves to F10
+        mapping.append((SC_F10, KEY_Q))
+    return mapping
+
+
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('path', help='Azrael\'s Tear install directory (or its GAME/AZRAEL '
-                                 'folder, or R.EXE)')
-    ap.add_argument('--keys', default='WASDQE',
-                    help='letters for forward/left/back/right[/strafe-left/strafe-right] '
-                         '(4 or 6, physical key positions, US labels); default WASDQE, '
-                         'e.g. ESDFWR')
+    ap = argparse.ArgumentParser(
+        usage='%(prog)s PATH [--controls [KEYS] [--strafe]] [--midi [--midi-port PORT] | --fm]\n'
+              '       %(prog)s PATH --restore',
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('path', nargs='?',
+                    help="Azrael's Tear install directory (or its GAME/AZRAEL folder, or R.EXE)")
+    ap.add_argument('--controls', nargs='?', const=DEFAULT_KEYS, metavar='KEYS',
+                    help='patch the controls into R.EXE: KEYS = forward/left/back/right'
+                         '[/strafe-left/strafe-right] (4 or 6 letters, physical key '
+                         'positions, US labels; default %s), plus non-inverted mouse look'
+                         % DEFAULT_KEYS)
     ap.add_argument('--strafe', action='store_true',
-                    help='left/right keys sidestep instead of turning')
-    ap.add_argument('--no-wasd', action='store_true', help='skip the movement key patch')
-    ap.add_argument('--no-mouse-fix', action='store_true', help='skip the mouse look patch')
+                    help='with --controls: left/right keys sidestep instead of turning')
+    ap.add_argument('--force', action='store_true',
+                    help='with --controls: allow keys the game already uses')
     music = ap.add_mutually_exclusive_group()
     music.add_argument('--midi', action='store_true',
-                       help='configure General MIDI music (MPU-401) by rewriting MDI.INI')
+                       help='configure General MIDI music (MPU-401) in MDI.INI')
     music.add_argument('--fm', action='store_true',
                        help='configure the stock Sound Blaster FM music in MDI.INI')
-    ap.add_argument('--midi-port', default='330', metavar='PORT',
-                    help='MPU-401 I/O port for --midi, hex (default 330)')
+    ap.add_argument('--midi-port', metavar='PORT',
+                    help='with --midi: MPU-401 I/O port, hex (default 330)')
     ap.add_argument('--restore', action='store_true',
-                    help='restore the original R.EXE (and MDI.INI, if changed) and exit')
-    ap.add_argument('--force', action='store_true', help='allow keys the game already uses')
+                    help='restore the original R.EXE and MDI.INI')
     args = ap.parse_args()
+
+    # "--controls PATH" (option before path): the path ends up as the KEYS value
+    if args.path is None and args.controls and os.path.exists(args.controls):
+        args.path, args.controls = args.controls, DEFAULT_KEYS
+
+    if args.restore and (args.controls is not None or args.midi or args.fm):
+        ap.error('--restore cannot be combined with other actions')
+    if (args.strafe or args.force) and args.controls is None:
+        ap.error('--strafe and --force only make sense with --controls')
+    if args.midi_port is not None and not args.midi:
+        ap.error('--midi-port only makes sense with --midi')
+    actions = args.controls is not None or args.midi or args.fm or args.restore
+    if args.path is None or not actions:
+        ap.print_help()
+        raise SystemExit(1)
 
     game_dir = find_game_dir(args.path)
     exe = ci(game_dir, 'R.EXE')
@@ -321,63 +370,49 @@ def main():
             raise SystemExit('nothing to restore: no backups in %s' % game_dir)
         return
 
+    # validate everything before writing anything
     port = None
     if args.midi:
         try:
-            port = int(args.midi_port.lower().rstrip('h'), 16)
+            port = int((args.midi_port or '330').lower().rstrip('h'), 16)
         except ValueError:
             port = -1
         if not 0x200 <= port <= 0x3ff:
             raise SystemExit('--midi-port must be a hex I/O port such as 330')
 
-    keys = args.keys.lower()
-    if (len(keys) not in (4, 6) or any(k not in SCANCODES for k in keys)
-            or len(set(keys)) != len(keys)):
-        raise SystemExit('--keys needs 4 or 6 distinct letters, e.g. WASDQE or ESDFWR')
-    # Q's function moves to F10, so Q itself is free to use
-    f10_box = not args.no_wasd and 'q' in keys
-    clash = [k for k in keys if k in GAME_LETTERS and not (k == 'q' and f10_box)]
-    if clash and not args.force and not args.no_wasd:
-        raise SystemExit('key(s) %s are used by the game (%s); use --force to override'
-                         % (', '.join(clash), ', '.join(GAME_LETTERS[k] for k in clash)))
-    sc = [SCANCODES[k] for k in keys]
-    mapping = [(sc[0], UP), (sc[2], DOWN),
-               (sc[1], STRAFE_L if args.strafe else LEFT),
-               (sc[3], STRAFE_R if args.strafe else RIGHT)]
-    if len(sc) == 6:
-        mapping += [(sc[4], STRAFE_L), (sc[5], STRAFE_R)]
-    if f10_box:
-        mapping.append((SC_F10, KEY_Q))
-
-    source = backup if os.path.exists(backup) else exe
-    data = open(source, 'rb').read()
-    patched = build(data, mapping, not args.no_wasd, not args.no_mouse_fix)
-
-    if not os.path.exists(backup):
-        shutil.copyfile(exe, backup)
-        print('backup written to', backup)
-    with open(exe, 'wb') as f:
-        f.write(patched)
+    patched = None
+    if args.controls is not None:
+        keys = parse_keys(args.controls)
+        if keys is None:
+            raise SystemExit('--controls needs 4 or 6 distinct letters, e.g. WASDQE or ESDFWR')
+        clash = [k for k in keys if k in GAME_LETTERS and k != 'q']
+        if clash and not args.force:
+            raise SystemExit('key(s) %s are used by the game (%s); use --force to override'
+                             % (', '.join(clash), ', '.join(GAME_LETTERS[k] for k in clash)))
+        source = backup if os.path.exists(backup) else exe
+        patched = build(open(source, 'rb').read(), build_mapping(keys, args.strafe), True, True)
 
     done = []
+    if patched is not None:
+        if not os.path.exists(backup):
+            shutil.copyfile(exe, backup)
+            print('backup written to', backup)
+        with open(exe, 'wb') as f:
+            f.write(patched)
+        k = keys.upper()
+        done.append('%s movement (%s %s)' % (k[:4], k[1] + k[3], 'strafe' if args.strafe else 'turn'))
+        if len(k) == 6:
+            done.append('%s strafe' % k[4:])
+        if 'q' in keys:
+            done.append('F10 opens the load/save box')
+        done.append('non-inverted mouse look' + ('' if 'q' in keys else ' (F10 toggles)'))
     if port is not None:
         write_mdi(ini, MDI_GM('%xh' % port))
         done.append('General MIDI music on port %xh' % port)
     elif args.fm:
         write_mdi(ini, MDI_FM)
         done.append('Sound Blaster FM music')
-    if not args.no_wasd:
-        k = args.keys.upper()
-        done.append('%s movement (%s %s)' % (k[:4], k[1] + k[3], 'strafe' if args.strafe else 'turn'))
-        if len(k) == 6:
-            done.append('%s strafe' % k[4:])
-        if f10_box:
-            done.append('F10 opens the load/save box')
-    if not args.no_mouse_fix:
-        done.append('non-inverted mouse look' + ('' if f10_box else ' (F10 toggles)'))
-    elif f10_box:
-        done.append('note: mouse look stays inverted and F10 no longer toggles it')
-    print('patched %s: %s' % (game_dir, ', '.join(done) or 'nothing (restored original)'))
+    print('patched %s: %s' % (game_dir, ', '.join(done)))
 
 
 if __name__ == '__main__':
