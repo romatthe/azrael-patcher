@@ -4,8 +4,8 @@ Control fixes for the GOG release of *Azrael's Tear* (`GAME/AZRAEL/R.EXE`,
 SHA-256 `8ee00be0…9eff`). No dependencies, just Python 3.
 
 ```sh
-python3 azrael_patch.py "…/Azrael's Tear" --controls          # WASD + Q/E strafe, F10 = load/save box,
-                                                              # non-inverted mouse look
+python3 azrael_patch.py "…/Azrael's Tear" --controls          # WASD + Q/E strafe, Tab = centre view,
+                                                              # F10 = load/save box, non-inverted mouse look
 python3 azrael_patch.py "…/Azrael's Tear" --controls ESDFWR   # ESDF + W/R strafe
 python3 azrael_patch.py "…/Azrael's Tear" --controls WASD     # no extra strafe keys
 python3 azrael_patch.py "…/Azrael's Tear" --controls --strafe # A/D sidestep instead of turning
@@ -56,6 +56,10 @@ If Q is used as a movement key, **F10** takes over Q's old job of opening the
 load/save/options box: an F10 press is rewritten into a `q` press. F10's
 original job, toggling mouse inversion, isn't needed once the mouse fix below
 is applied (and `--controls` always applies it).
+
+**Tab** is rewritten into **Home**, so it centres the view. Home and keypad 7
+keep working. Tab isn't otherwise used by the game, and it can't be typed into
+save names (text entry only accepts characters from 0x20 upwards).
 
 ### 2. Mouse look
 The game has an *invert vertical mouse* flag (`[0x1471da]`). It is toggled by
@@ -116,8 +120,8 @@ codes as their main-block equivalents.
 | `Q` | open the load/save/options box (HUD button 5) |
 | F10* | toggle vertical mouse inversion |
 
-(These are the unpatched bindings. With the default patch, Q and E strafe and
-F10 opens the load/save/options box.)
+(These are the unpatched bindings. With the default patch, Q and E strafe, Tab
+centres the view, and F10 opens the load/save/options box.)
 
 **Other contexts**
 

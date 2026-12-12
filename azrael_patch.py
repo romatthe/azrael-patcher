@@ -15,6 +15,7 @@ independent; each leaves the other file alone.
      undocumented sidestep keys ',' and '.'. With --strafe, A/D sidestep
      instead of turning. --controls takes the letters to use: 4 (move/turn)
      or 6 (plus strafe left/right), default WASDQE, e.g. ESDFWR.
+     Tab is rewritten into Home (centre view), which is easier to reach.
      When Q is taken for movement, F10 takes over Q's old job of opening the
      load/save/options box (F10 is otherwise the mouse-inversion toggle, which
      the mouse fix below makes unnecessary).
@@ -93,6 +94,8 @@ UP, DOWN, LEFT, RIGHT = (0, 0x48), (0, 0x50), (0, 0x4b), (0, 0x4d)
 STRAFE_L, STRAFE_R = (ord(','), 0x33), (ord('.'), 0x34)
 KEY_Q = (ord('q'), 0x10)        # opens the load/save/options box
 SC_F10 = 0x44
+HOME = (0, 0x47)                # centre view (also keypad 7)
+SC_TAB = 0x0f
 
 
 # ---------------------------------------------------------------------------
@@ -309,6 +312,7 @@ def build_mapping(keys, strafe):
         mapping += [(sc[4], STRAFE_L), (sc[5], STRAFE_R)]
     if 'q' in keys:            # Q's job (load/save box) moves to F10
         mapping.append((SC_F10, KEY_Q))
+    mapping.append((SC_TAB, HOME))   # Tab centres the view, like Home
     return mapping
 
 
@@ -405,6 +409,7 @@ def main():
             done.append('%s strafe' % k[4:])
         if 'q' in keys:
             done.append('F10 opens the load/save box')
+        done.append('Tab centres the view')
         done.append('non-inverted mouse look' + ('' if 'q' in keys else ' (F10 toggles)'))
     if port is not None:
         write_mdi(ini, MDI_GM('%xh' % port))
